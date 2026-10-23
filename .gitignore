@@ -23,5 +23,7 @@ Thumbs.db
 
 spike
 docs/research
+# 本地过程稿：推广文稿与界面截图（未定稿，截图随 UI 变动失效）
+promo
 # 构建产物
 dist/
