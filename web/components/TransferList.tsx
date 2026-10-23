@@ -27,10 +27,13 @@ import {
   dayOffsetAt,
 } from '../lib/view.ts';
 import type { FlagKind } from '../lib/view.ts';
+import type { SortBy } from '../lib/plans.ts';
 import type { AnnotatedPlan, PlanGroup, TransferLeg } from '../../shared/types.ts';
 
 interface Props {
   groups: PlanGroup[];
+  /** 组内排序键（D17/D63）：综合推荐 / 按总耗时。缺省综合推荐。 */
+  sortBy?: SortBy;
   /** 查询日期（查价用） */
   date: string;
   /** 价格缓存（键 = priceKey → 各席别价格表） */
@@ -254,7 +257,7 @@ function TransferCard({ plan: p, date, prices, loadingPrice, onQueryPrice, conne
     <div className="plan">
       <div className="plan__top">
         <div className="plan__head">
-          <div className="plan__route">{p.fromStation} → {p.endStation}</div>
+          <div className="plan__route"><b>{p.fromStation}</b> → <b>{p.endStation}</b></div>
           {/* 车次链：一程一行后车次已压在各段轨道线上，这里保留一句概览，
               让「G1 → G2」这种整体形状仍能一眼扫到 */}
           <div className="plan__codes">{p.legs.map((l) => l.trainCode).join(' → ')}</div>
@@ -321,8 +324,8 @@ function TransferCard({ plan: p, date, prices, loadingPrice, onQueryPrice, conne
   );
 }
 
-export default function TransferList({ groups, date, prices, loadingPrice, onQueryPrice, connections, loadingConnection, onQueryConnection }: Props) {
-  const hubGroups = groupByHub(groups);
+export default function TransferList({ groups, sortBy, date, prices, loadingPrice, onQueryPrice, connections, loadingConnection, onQueryConnection }: Props) {
+  const hubGroups = groupByHub(groups, sortBy);
   const allKeys = hubGroups.map(([hub]) => hub);
 
   // 受控展开：流式到达的新枢纽自动展开。
@@ -368,7 +371,7 @@ export default function TransferList({ groups, date, prices, loadingPrice, onQue
               <Collapse
                 size="small"
                 ghost
-                styles={{ body: { padding: 0 }, header: { padding: 8, minHeight: 44 } }}
+                styles={{ body: { padding: 0 }, header: { padding: '8px 18px', minHeight: 44 } }}
                 items={[{
                   key: 'alternatives',
                   label: `同车次其他方案（${g.plans.length - 1}）`,
@@ -382,5 +385,7 @@ export default function TransferList({ groups, date, prices, loadingPrice, onQue
     ),
   }));
 
-  return <Collapse ghost className="hub-list" styles={{ body: { padding: 0 }, header: { padding: '12px 4px', minHeight: 44 } }} items={items} activeKey={activeKeys} onChange={(k) => setActiveKeys(k as string[])} />;
+  // 分组标题的内边距与方案内容（`.plan` 的 18px）对齐，否则标题贴边、内容内缩，
+  // 层级关系会反过来（原型 `.group__head { padding: 11px 18px }`）
+  return <Collapse ghost className="hub-list" styles={{ body: { padding: 0 }, header: { padding: '11px 18px', minHeight: 44 } }} items={items} activeKey={activeKeys} onChange={(k) => setActiveKeys(k as string[])} />;
 }

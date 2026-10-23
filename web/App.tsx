@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useRef, useState } from 'react';
-import { Button, Modal } from 'antd';
+import { Button, Modal, Segmented } from 'antd';
 
 import { API_BASE } from './config.ts';
 import * as api from './lib/api.ts';
@@ -20,6 +20,7 @@ import { MAX_HUB_DETOUR_RATIO, MAX_HUBS, MIN_HUBS } from '../shared/constants.ts
 import { REACHABILITY_EDGES } from './data/reachability.ts';
 import { CITY_COORDS } from './data/coords.ts';
 import { cityOfStation } from './lib/city.ts';
+import { ThemeToggle } from './components/AppTheme.tsx';
 import SelfBuiltList from './components/SelfBuiltList.tsx';
 import HubPicker from './components/HubPicker.tsx';
 import type { ScoredJourney } from './lib/selfbuilt.ts';
@@ -30,6 +31,7 @@ import { createCoordSource } from './lib/stationCoords.ts';
 import type { ConnectionCache, ConnectionResult } from './lib/connection.ts';
 import { parseLeftTicket, parsePrice, parseTransfer } from './lib/parse.ts';
 import { processPlans } from './lib/plans.ts';
+import type { SortBy } from './lib/plans.ts';
 import { priceKey } from './lib/view.ts';
 import type { QueryContext } from './components/QueryForm.tsx';
 import QueryForm from './components/QueryForm.tsx';
@@ -57,6 +59,14 @@ export default function App() {
   const [view, setView] = useState<View>('idle');
   const [direct, setDirect] = useState<DirectResult | null>(null);
   const [groups, setGroups] = useState<PlanGroup[]>([]);
+  // 中转排序（D17/D63）：综合推荐 / 按总耗时，与自研页同一个切换项。
+  // 流式回调里读不到最新 state，故同步一份到 ref 供 `refresh` 使用。
+  const [transferSort, setTransferSort] = useState<SortBy>('weighted');
+  const transferSortRef = useRef<SortBy>('weighted');
+  // 原始方案条数（未去重），标题副标题与状态栏共用这个口径
+  const [planCount, setPlanCount] = useState(0);
+  // 自研查询经几个枢纽（副标题用）
+  const [selfBuiltHubCount, setSelfBuiltHubCount] = useState(0);
   // 自研中转结果（T46：与 lcquery 通路并存）
   const [journeys, setJourneys] = useState<ScoredJourney[]>([]);
   // D68 枢纽选择：候选（离线算出）+ 已选站码
@@ -234,7 +244,8 @@ export default function App() {
       const { trains, stationMap } = parseLeftTicket(r.data);
       // 合并全量站名表（直达响应自带的 map 只覆盖少数站）
       setDirect({ trains, stationMap: { ...STATION_NAMES, ...stationMap }, date: ctx.date });
-      setStatus({ text: `直达 ${trains.length} 趟`, kind: 'info' });
+      // 条数由标题副标题承担，状态栏不再重复报
+      setStatus({ text: '', kind: 'info' });
     } catch (e) {
       setStatus({ text: `查询出错：${e}`, kind: 'error' });
     } finally {
@@ -253,6 +264,7 @@ export default function App() {
     setView('transfer');
     plansRef.current = [];
     setGroups([]);
+    setPlanCount(0);
     setPrices({});
     // 丢弃 D68 阶段的候选，避免切回时看到陈旧选择
     setCandidates([]);
@@ -260,7 +272,10 @@ export default function App() {
     setStatus({ text: '正在查询官方基线…', kind: 'info' });
 
     /** 把累积的方案重新分组排序后写进 state（传新数组引用） */
-    const refresh = (): void => setGroups(processPlans(plansRef.current));
+    const refresh = (): void => {
+      setGroups(processPlans(plansRef.current, transferSortRef.current));
+      setPlanCount(plansRef.current.length);
+    };
 
     try {
       await runQuery(
@@ -299,12 +314,13 @@ export default function App() {
             ];
             const hasSuccess = baseline.items.some((item) => item.ok) ||
               segments.some((s) => s.items.some((item) => item.ok));
+            // 成功且无错误时不报条数——标题副标题已经在报同一件事，同屏重复
             setStatus(errors.length ? {
               text: `${hasSuccess ? '查询部分完成' : '中转查询失败'}：中转 ${plansRef.current.length} 条方案；${errors.join('；')}`,
               kind: hasSuccess ? 'warn' : 'error',
-            } : { text: `完成：中转 ${plansRef.current.length} 条方案`, kind: 'info' });
+            } : { text: '', kind: 'info' });
             // 自动查最优一条的两程价格（D21）
-            const best = processPlans(plansRef.current)[0]?.best;
+            const best = processPlans(plansRef.current, transferSortRef.current)[0]?.best;
             for (const leg of best?.legs ?? []) {
               void fetchPrice(leg.trainNo, leg.fromStationNo, leg.toStationNo, ctx.date, leg.seatTypes ?? '');
             }
@@ -415,10 +431,9 @@ export default function App() {
       );
       const r = await runSelfBuiltQuery({ ...runParams, maxEdges, rateLimit }, buildDeps);
       setJourneys(r.journeys);
-      setStatus({
-        text: `自研中转 ${r.journeys.length} 条方案（经 ${r.hubs.length} 个枢纽，扩展 ${r.edges} 条边）`,
-        kind: 'info',
-      });
+      setSelfBuiltHubCount(r.hubs.length);
+      // 条数与枢纽数由标题副标题承担，状态栏只报扩展边数（排查用）
+      setStatus({ text: `扩展 ${r.edges} 条边`, kind: 'info' });
     } catch (e) {
       setStatus({ text: `自研查询出错：${e}`, kind: 'error' });
     } finally {
@@ -427,24 +442,61 @@ export default function App() {
     }
   }
 
+  /** 切换排序：组内排序交给 TransferList（它按枢纽分组时带排序键），零请求（D67） */
+  function onSortChange(next: SortBy): void {
+    setTransferSort(next);
+    transferSortRef.current = next;
+  }
+
+  /**
+   * 结果标题的副标题：条数 + 枢纽数（原型 `中转方案 234 条 · 经 12 个枢纽`）。
+   *
+   * 条数取**原始方案条数**（`planCount`）而不是分组后的去重条数——状态栏报的
+   * 也是这个口径，两处数字必须一致，否则同屏出现「10 条」和「50 条」。
+   */
+  const subtitle = view === 'direct'
+    ? (direct ? `${direct.trains.length} 趟` : '')
+    : view === 'transfer'
+      ? (planCount ? `${planCount} 条 · 经 ${new Set(groups.map((g) => g.best.middleStation)).size} 个枢纽` : '')
+      : view === 'selfbuilt'
+        ? (journeys.length ? `${journeys.length} 条${selfBuiltHubCount ? ` · 经 ${selfBuiltHubCount} 个枢纽` : ''}` : '')
+        : '';
+
   return (
     <div className="app-shell">
       <header className="app-header">
-        <h1>12306 查票助手</h1>
-        <p>比官方网页给出更多选择方案</p>
+        <div>
+          <h1>12306 查票助手</h1>
+          <p>比官方网页给出更多选择方案</p>
+        </div>
+        <ThemeToggle />
       </header>
 
       <main>
         <QueryForm querying={querying} onDirect={onDirect} onTransfer={onTransfer} onSelfBuilt={onSelfBuilt} />
         {view !== 'idle' && (
           <h2 className="results-title">
-            {view === 'direct'
-              ? '直达车次'
-              : view === 'selfbuilt'
-                ? '自研中转方案'
-                : view === 'hubs'
-                  ? '选择中转枢纽'
-                  : '中转方案'}
+            <span>
+              {view === 'direct'
+                ? '直达车次'
+                : view === 'selfbuilt'
+                  ? '自研中转方案'
+                  : view === 'hubs'
+                    ? '选择中转枢纽'
+                    : '中转方案'}
+              {subtitle && <span className="results-subtitle">{subtitle}</span>}
+            </span>
+            {view === 'transfer' && groups.length > 0 && (
+              <Segmented<SortBy>
+                size="small"
+                value={transferSort}
+                onChange={onSortChange}
+                options={[
+                  { label: '综合推荐', value: 'weighted' },
+                  { label: '按总耗时', value: 'duration' },
+                ]}
+              />
+            )}
           </h2>
         )}
         <StatusBar text={status.text} kind={status.kind} />
@@ -504,6 +556,7 @@ export default function App() {
         {view === 'transfer' && (
           <TransferList
             groups={groups}
+            sortBy={transferSort}
             date={queryDate}
             prices={prices}
             loadingPrice={loadingPrice}

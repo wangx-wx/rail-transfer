@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { createContext, useContext, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { ConfigProvider, theme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -10,9 +10,62 @@ function subscribe(onChange: () => void): () => void {
   return () => media.removeEventListener('change', onChange);
 }
 
+/**
+ * 用户手动选定的主题；`null` = 跟随系统（D55 的默认行为）。
+ *
+ * 三态而非两态：手动切过一次之后，系统主题变化就不该再覆盖用户的选择；
+ * 而「跟随系统」本身是要能回去的，故不能简单存一个布尔值。
+ */
+export type ThemeChoice = null | 'dark' | 'light';
+
+/** 三态循环：跟随系统 → 深色 → 浅色 → 跟随系统 */
+function nextChoice(current: ThemeChoice, systemDark: boolean): ThemeChoice {
+  if (current === null) return systemDark ? 'light' : 'dark';
+  if (current === 'dark') return 'light';
+  return null;
+}
+
+function choiceLabel(current: ThemeChoice): string {
+  if (current === null) return '跟随系统';
+  return current === 'dark' ? '深色' : '浅色';
+}
+
+interface ThemeControl {
+  choice: ThemeChoice;
+  toggle: () => void;
+  label: string;
+}
+
+const ThemeContext = createContext<ThemeControl | null>(null);
+
+/**
+ * 主题切换按钮。
+ *
+ * 由页面把它放进顶栏（原型 `bar__toggle` 的位置）——放在固定角落会在滚动时
+ * 盖住结果内容，窄屏尤其明显。
+ */
+export function ThemeToggle() {
+  const ctx = useContext(ThemeContext);
+  if (!ctx) return null;
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      aria-label={`主题：${ctx.label}`}
+      title={`主题：${ctx.label}（点击切换）`}
+      onClick={ctx.toggle}
+    >
+      主题：{ctx.label}
+    </button>
+  );
+}
+
 /** 控件和自有布局共用同一套颜色，系统主题变化不重建页面。 */
 export default function AppTheme({ children }: { children: ReactNode }) {
-  const dark = useSyncExternalStore(subscribe, () => window.matchMedia(DARK_QUERY).matches, () => false);
+  const systemDark = useSyncExternalStore(subscribe, () => window.matchMedia(DARK_QUERY).matches, () => false);
+  const [choice, setChoice] = useState<ThemeChoice>(null);
+  const dark = choice === null ? systemDark : choice === 'dark';
+
   const colors = {
     page: dark ? '#0e0f11' : '#eff0f2',
     surface: dark ? '#17181b' : '#ffffff',
@@ -53,7 +106,13 @@ export default function AppTheme({ children }: { children: ReactNode }) {
       },
     }}>
       <div className="app-theme" data-theme={dark ? 'dark' : 'light'} style={{ ...variables, colorScheme: dark ? 'dark' : 'light' } as CSSProperties}>
-        {children}
+        <ThemeContext.Provider value={{
+          choice,
+          label: choiceLabel(choice),
+          toggle: () => setChoice((prev) => nextChoice(prev, systemDark)),
+        }}>
+          {children}
+        </ThemeContext.Provider>
       </div>
     </ConfigProvider>
   );

@@ -183,7 +183,7 @@ function JourneyCard({
     <div className="plan">
       <div className="plan__top">
         <div className="plan__head">
-          <div className="plan__route">{name(first.fromStation)} → {name(last.toStation)}</div>
+          <div className="plan__route"><b>{name(first.fromStation)}</b> → <b>{name(last.toStation)}</b></div>
           <div className="plan__codes">{j.legs.map((l) => l.trainCode).join(' → ')}</div>
         </div>
         <div className="plan__sum">

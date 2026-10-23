@@ -156,6 +156,39 @@ test('TransferList：按枢纽分组并展示起终点与总耗时', () => {
   expect(container.querySelector('.plan__sum')?.textContent).toContain('总 6时');
 });
 
+// ── 排序键透传到枢纽内（D17/D63）─────────────────────────
+test('TransferList：sortBy 决定枢纽内方案的先后', () => {
+  // 同一枢纽两条方案：A 更快但换乘紧张，B 慢一些但等待宽裕。
+  // legs 的车次号要与方案的车次链一致，否则渲染的是 legs 里的车次
+  const mkPair = (a: string, b: string, over: Partial<TransferPlan>): TransferPlan => {
+    const p = plan(over);
+    p.legs = [
+      { ...p.legs[0]!, trainCode: a, trainNo: a },
+      { ...p.legs[1]!, trainCode: b, trainNo: b },
+    ];
+    return p;
+  };
+  const risky = mkPair('A1', 'A2', { totalMinutes: 300, waitMinutes: 17, firstTrainCode: 'A1', secondTrainCode: 'A2' });
+  const calm = mkPair('B1', 'B2', { totalMinutes: 320, waitMinutes: 40, firstTrainCode: 'B1', secondTrainCode: 'B2' });
+  const g = groups([risky, calm]);
+  const codes = (c: HTMLElement): string[] =>
+    [...c.querySelectorAll('.plan__codes')].map((n) => n.textContent ?? '');
+
+  const byDuration = render(<TransferList groups={g} sortBy="duration" {...priceProps} />);
+  expect(codes(byDuration.container)).toEqual(['A1 → A2', 'B1 → B2']);
+  byDuration.unmount();
+
+  // 综合推荐：风险惩罚让 B 反超
+  const byWeighted = render(<TransferList groups={g} sortBy="weighted" {...priceProps} />);
+  expect(codes(byWeighted.container)).toEqual(['B1 → B2', 'A1 → A2']);
+});
+
+test('TransferList：起终点加粗，与箭头同一行（原型层次）', () => {
+  const { container } = render(<TransferList groups={groups([plan()])} {...priceProps} />);
+  const bolds = [...container.querySelectorAll('.plan__route b')].map((n) => n.textContent);
+  expect(bolds).toEqual(['北京南', '上海虹桥']);
+});
+
 test('TransferList：展示两程车次与换乘等待', () => {
   const { container } = render(<TransferList groups={groups([plan()])} {...priceProps} />);
   // 车次出现在车次链与两条轨道线上，故用 getAllByText
@@ -205,12 +238,12 @@ test('TransferList：同枢纽同车次的其他行程可展开，重复响应�
     fromStation: '北京', totalMinutes: 400,
     legs: [{ ...original.legs[0]!, fromStation: '北京', fromStationNo: '00' }, original.legs[1]!],
   });
-  render(<TransferList groups={groups([original, alternative, structuredClone(original)])} {...priceProps} />);
-  expect(screen.getByText('北京南 → 上海虹桥')).toBeTruthy();
-  expect(screen.queryByText('北京 → 上海虹桥')).toBeNull();
+  const { container } = render(<TransferList groups={groups([original, alternative, structuredClone(original)])} {...priceProps} />);
+  // 起终点各自包在 <b> 里（原型层次），故按整行文本断言而非单个文本节点
+  const routes = (): string[] => [...container.querySelectorAll('.plan__route')].map((n) => n.textContent ?? '');
+  expect(routes()).toEqual(['北京南 → 上海虹桥']);
   fireEvent.click(screen.getByText('同车次其他方案（1）'));
-  expect(screen.getByText('北京 → 上海虹桥')).toBeTruthy();
-  expect(screen.getAllByText('北京南 → 上海虹桥')).toHaveLength(1);
+  expect(routes()).toEqual(['北京南 → 上海虹桥', '北京 → 上海虹桥']);
 });
 
 // ── D79：跨 2 天的中转方案要标 +2，不能一律 +1 ─────────────

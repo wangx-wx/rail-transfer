@@ -122,13 +122,31 @@ test('mergePlans：保留各换乘站的完整方案，重复响应不增加行�
   expect(group!.best).toBe(annotated[1]);
 });
 
-// ── sortPlans（D17）──────────────────────────────────────
+// ── sortPlans（D17/D63）──────────────────────────────────
 test('sortPlans：默认按总耗时升序', () => {
   const g = processPlans([
     mk({ totalMinutes: 500, firstTrainCode: 'X' }),
     mk({ totalMinutes: 300, firstTrainCode: 'Y' }),
-  ]);
+  ], 'duration');
   expect(g.map((x) => x.firstTrainCode)).toEqual(['Y', 'X']);
+});
+
+// ── 综合推荐（D63）：与自研通路同一套加权口径 ────────────
+test('sortPlans：综合推荐会因换乘紧张把更快的方案排到后面', () => {
+  // A 快 20 分但换乘只留 17 分（risky）；B 慢一些但等待宽裕
+  const risky = mk({ totalMinutes: 300, waitMinutes: 17, firstTrainCode: 'A' });
+  const calm = mk({ totalMinutes: 320, waitMinutes: 40, firstTrainCode: 'B', middleStation: '杭州东' });
+  // 按总耗时：A 在前；综合推荐：风险惩罚 30 分让 B 反超
+  expect(processPlans([risky, calm], 'duration').map((x) => x.firstTrainCode)).toEqual(['A', 'B']);
+  expect(processPlans([risky, calm]).map((x) => x.firstTrainCode)).toEqual(['B', 'A']);
+});
+
+test('sortPlans：超长等待在综合推荐里被惩罚', () => {
+  // A 快 40 分，但等待 130 分属超长；B 慢一些、等待正常
+  const longWait = mk({ totalMinutes: 300, waitMinutes: 130, firstTrainCode: 'A' });
+  const normal = mk({ totalMinutes: 340, waitMinutes: 30, firstTrainCode: 'B', middleStation: '杭州东' });
+  expect(processPlans([longWait, normal], 'duration').map((x) => x.firstTrainCode)).toEqual(['A', 'B']);
+  expect(processPlans([longWait, normal]).map((x) => x.firstTrainCode)).toEqual(['B', 'A']);
 });
 
 test('sortPlans：可按换乘等待排序', () => {

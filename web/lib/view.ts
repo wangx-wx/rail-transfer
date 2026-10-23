@@ -9,6 +9,7 @@
 import { SEAT_CODE_NAME } from '../../shared/constants.ts';
 import type { AnnotatedPlan, PlanFlags, PlanGroup } from '../../shared/types.ts';
 import { mergePlans, sortPlans } from './plans.ts';
+import type { SortBy } from './plans.ts';
 
 /** 中转每程的席别编码 → 中文名 */
 export const LEG_SEAT_NAMES: Record<string, string> = {
@@ -106,8 +107,14 @@ export function waitSeverity(f: PlanFlags): 'warn' | 'dim' | '' {
   return f.risky || f.belowMin ? 'warn' : f.longWait ? 'dim' : '';
 }
 
-/** 按换乘枢纽分组（D28），返回 [枢纽名, 该枢纽的方案列表] */
-export function groupByHub(groups: PlanGroup[]): Array<[hub: string, list: PlanGroup[]]> {
+/**
+ * 按换乘枢纽分组（D28），返回 [枢纽名, 该枢纽的方案列表]。
+ *
+ * `by` 透传给组内排序，让「综合推荐 / 按总耗时」切换能作用到枢纽内部的方案
+ * （D17/D63）。枢纽之间的次序保持首次出现顺序，不随排序键跳动——否则用户
+ * 一切换排序，整页的分组顺序全变，反而找不到刚才看的枢纽。
+ */
+export function groupByHub(groups: PlanGroup[], by?: SortBy): Array<[hub: string, list: PlanGroup[]]> {
   const byHub = new Map<string, AnnotatedPlan[]>();
   for (const g of groups) {
     for (const p of g.plans) {
@@ -116,7 +123,7 @@ export function groupByHub(groups: PlanGroup[]): Array<[hub: string, list: PlanG
       else byHub.set(p.middleStation, [p]);
     }
   }
-  return [...byHub.entries()].map(([hub, plans]) => [hub, sortPlans(mergePlans(plans))]);
+  return [...byHub.entries()].map(([hub, plans]) => [hub, sortPlans(mergePlans(plans), by)]);
 }
 
 /**

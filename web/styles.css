@@ -16,14 +16,31 @@
 }
 
 .app-shell { max-width: 1080px; margin: 0 auto; padding: 24px 24px 80px; }
-.app-header { margin-bottom: 18px; padding: 0 2px; }
+.app-header {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; margin-bottom: 18px; padding: 0 2px;
+}
 .app-header h1 { margin: 0 0 4px; font-size: 22px; line-height: 1.25; font-weight: 650; letter-spacing: -.4px; }
 .app-header p { margin: 0; color: var(--rail-secondary); font-size: 12.5px; }
+
+/* 主题切换：顶栏右侧文字按钮（原型 `bar__toggle`）。
+   不做固定浮动——浮在角落会随滚动盖住结果内容，窄屏尤其明显。 */
+.theme-toggle {
+  flex-shrink: 0; padding: 6px 0; border: 0; background: none;
+  color: var(--rail-secondary); font: inherit; font-size: 12.5px;
+  cursor: pointer; white-space: nowrap; border-radius: 6px;
+}
+.theme-toggle:hover { color: var(--rail-text); }
+.theme-toggle:focus-visible { outline: 2px solid var(--rail-blue); outline-offset: 3px; }
 
 /* 结果区标题：左标题右工具条，同一行 */
 .results-title {
   display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
   gap: 6px 12px; margin: 22px 2px 8px; font-size: 14px; font-weight: 600;
+}
+/* 副标题（条数 / 枢纽数）：跟在标题后，弱化为灰字 */
+.results-subtitle {
+  margin-left: 7px; font-size: 12.5px; font-weight: 400; color: var(--rail-secondary);
 }
 .muted, .query-status { color: var(--rail-secondary); font-size: 12.5px; }
 .query-status { margin-bottom: 10px; overflow-wrap: anywhere; min-width: 0; }
@@ -93,6 +110,8 @@
 }
 .plan__head { min-width: 0; }
 .plan__route { font-size: 12.5px; color: var(--rail-secondary); overflow-wrap: anywhere; }
+/* 起终点比箭头重一档：路线是扫视时的第一落点（原型 `.plan__route b`） */
+.plan__route b { color: var(--rail-text); font-weight: 500; }
 .plan__codes { font-size: 12.5px; font-weight: 600; color: var(--rail-text); overflow-wrap: anywhere; }
 .plan__kind { font-size: 11px; color: var(--rail-secondary); }
 .plan__sum {
@@ -185,9 +204,11 @@
 .direct { padding: 9px var(--card-padding); border-top: 1px solid var(--rail-hairline); }
 .direct:first-child { border-top: 0; }
 .direct__meta { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-bottom: 2px; }
+/* 席别行缩进到站名之后，与时刻表主体左对齐（原型 `.direct__foot` 的 59px）。
+   窄屏下时刻行折成两行，缩进失去参照，故在 767px 断点归零。 */
 .direct__foot {
   display: flex; align-items: baseline; justify-content: space-between;
-  gap: 8px 12px; flex-wrap: wrap; margin-top: 5px;
+  gap: 8px 12px; flex-wrap: wrap; margin-top: 5px; padding-left: 59px;
 }
 .direct__seats { display: flex; flex-wrap: wrap; gap: 2px 11px; font-size: 12px; color: var(--rail-secondary); }
 .direct__act { display: flex; gap: 12px; align-items: baseline; }
@@ -222,12 +243,14 @@
 .connection-panel { display: grid; gap: 6px; margin-top: 6px; font-size: 12.5px; width: 100%; }
 .connection-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .connection-pair { color: var(--rail-text); }
-/* D78 摘要：方式 | 耗时 | 里程 | 票价 | 余量。余量靠右，竖读可比 */
-.connection-modes { display: grid; gap: 3px; }
+/* D78 摘要：方式 | 耗时 | 里程 | 票价 | 余量。余量靠右，竖读可比。
+   两种方式并排（原型 `.link__modes`），窄屏再折成两行 */
+.connection-modes { display: flex; flex-wrap: wrap; gap: 3px 18px; }
 .connection-mode {
   display: grid;
   grid-template-columns: 40px auto auto auto minmax(0, 1fr);
   gap: 10px; align-items: baseline; font-variant-numeric: tabular-nums;
+  flex: 1 1 300px; min-width: 0;
 }
 .connection-mode strong { font-weight: 600; }
 .connection-mode-distance, .connection-mode-fare { color: var(--rail-secondary); }
@@ -292,6 +315,7 @@
 
   .node { padding-left: 0; }
   .node::before { display: none; }
+  .direct__foot { padding-left: 0; }
   .plan__top { flex-direction: column; align-items: flex-start; gap: 2px; }
   .plan__sum { gap: 10px; }
   .connection-segment { grid-template-columns: 62px minmax(0, 1fr) auto; }

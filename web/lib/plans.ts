@@ -94,23 +94,46 @@ export function mergePlans(plans: AnnotatedPlan[]): PlanGroup[] {
   return [...groups.values()];
 }
 
-/** 排序键（D17） */
-export type SortBy = 'duration' | 'wait';
+/**
+ * 排序键（D17 / D63）。
+ *
+ * `weighted` 是「综合推荐」——与自研通路同一套加权口径（总耗时 + 换乘惩罚 +
+ * 风险/超长等待惩罚），两个结果页的切换项因此指向同一种语义。
+ * `duration` 是纯总耗时，对应「按总耗时」。
+ */
+export type SortBy = 'weighted' | 'duration' | 'wait';
+
+/** 单次换乘的等效惩罚（分钟），与 `journeys.ts` 的 TRANSFER_PENALTY_MINUTES 同值（D63） */
+const TRANSFER_PENALTY_MINUTES = 45;
+/** 换乘紧张 / 超长等待的加权惩罚（分钟） */
+const RISKY_PENALTY_MINUTES = 30;
+const LONG_WAIT_PENALTY_MINUTES = 60;
+
+/** 综合得分：越小越靠前。官方中转固定一次换乘，故换乘惩罚为常数，只影响与「纯耗时」的相对次序 */
+function weightedScore(g: PlanGroup): number {
+  const p = g.best;
+  return p.totalMinutes
+    + TRANSFER_PENALTY_MINUTES
+    + (p.flags.risky ? RISKY_PENALTY_MINUTES : 0)
+    + (p.flags.longWait ? LONG_WAIT_PENALTY_MINUTES : 0);
+}
 
 const SORTERS: Record<SortBy, (a: PlanGroup, b: PlanGroup) => number> = {
-  /** 默认：总耗时升序 */
+  /** 综合推荐（默认，D63） */
+  weighted: (a, b) => weightedScore(a) - weightedScore(b),
+  /** 总耗时升序 */
   duration: (a, b) => a.best.totalMinutes - b.best.totalMinutes,
   /** 换乘等待升序 */
   wait: (a, b) => a.best.waitMinutes - b.best.waitMinutes,
 };
 
-/** 排序（D17）。默认总耗时；价格排序待票价接入后再补。 */
-export function sortPlans(groups: PlanGroup[], by: SortBy = 'duration'): PlanGroup[] {
-  const cmp = SORTERS[by] ?? SORTERS.duration;
+/** 排序（D17/D63）。默认综合推荐；价格排序待票价接入后再补。 */
+export function sortPlans(groups: PlanGroup[], by: SortBy = 'weighted'): PlanGroup[] {
+  const cmp = SORTERS[by] ?? SORTERS.weighted;
   return [...groups].sort(cmp);
 }
 
-/** 一站式：标记 → 合并 → 排序。 */
-export function processPlans(plans: TransferPlan[], by: SortBy = 'duration'): PlanGroup[] {
+/** 一站式：标记 → 合并 → 排序（默认综合推荐，D63）。 */
+export function processPlans(plans: TransferPlan[], by: SortBy = 'weighted'): PlanGroup[] {
   return sortPlans(mergePlans(annotatePlans(plans)), by);
 }

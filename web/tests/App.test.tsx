@@ -1,6 +1,6 @@
 /** 中转查询状态回归：使用真实 API 封装、编排与解析，只替换网络和表单输入。 */
 import { afterEach, expect, test, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import App from '../App.tsx';
 import type { QueryContext } from '../components/QueryForm.tsx';
@@ -118,9 +118,50 @@ test('所有单项失败时不把成功批次外壳当作查询成功', async ()
 test('全部成功但无方案时正常完成，不显示失败警告', async () => {
   const calls = mockTransfer(emptySuccess);
   queryTransfer();
-  expect(await screen.findByText('完成：中转 0 条方案')).toBeTruthy();
-  expect(screen.queryByRole('alert')).toBeNull();
+  // 成功无错误时状态栏静默（条数由标题副标题承担），也不出警告
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(screen.queryByText(/^完成：/)).toBeNull();
   expect(calls[0]).toEqual([]);
+});
+
+// ── 结果标题副标题与排序控件（对齐原型）─────────────────
+/** 让基线返回 fixture 的一条方案 */
+function onePlanSuccess(): Response {
+  return Response.json({
+    ok: true,
+    items: [{ key: '', ok: true, data: { data: { middleList: [transferFixture.data.middleList[0]] } } }],
+  });
+}
+
+test('中转结果标题带副标题「N 条 · 经 M 个枢纽」', async () => {
+  mockTransfer((hubs) => (hubs.length ? emptySuccess(hubs) : onePlanSuccess()));
+  queryTransfer();
+  // 标题本身仍在
+  expect(await screen.findByText('中转方案')).toBeTruthy();
+  const subtitle = await waitFor(() => document.querySelector('.results-subtitle'));
+  expect(subtitle?.textContent).toMatch(/^\d+ 条 · 经 \d+ 个枢纽$/);
+});
+
+test('中转结果页有「综合推荐 / 按总耗时」排序控件，切换不重新查询', async () => {
+  const calls = mockTransfer((hubs) => (hubs.length ? emptySuccess(hubs) : onePlanSuccess()));
+  queryTransfer();
+  await waitFor(() => expect(document.querySelector('.results-subtitle')).toBeTruthy());
+  const before = calls.length;
+
+  expect(screen.getByText('综合推荐')).toBeTruthy();
+  fireEvent.click(screen.getByText('按总耗时'));
+
+  // 切换是纯前端重排：不再发请求
+  expect(calls.length).toBe(before);
+});
+
+test('空结果时不显示排序控件（没有可排的东西）', async () => {
+  mockTransfer(emptySuccess);
+  queryTransfer();
+  // 等查询结束：状态栏静默，以「标题已出现且无方案」为完成信号
+  await waitFor(() => expect(screen.getByText('中转方案')).toBeTruthy());
+  expect(document.querySelector('.results-subtitle')).toBeNull();
+  expect(screen.queryByText('综合推荐')).toBeNull();
 });
 
 // ── D68：自研中转交互式选择枢纽 ──────────────────────────
@@ -160,7 +201,8 @@ test('自研中转：选 1 个枢纽后点查询 → 只对该枢纽发请求（
   fireEvent.click(screen.getByRole('button', { name: /天津/ }));  // 选 1 个
   fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }));
 
-  expect(await screen.findByText(/自研中转 .* 条方案/)).toBeTruthy();
+  // 完成信号：状态栏报扩展边数（条数改由标题副标题承担）
+  expect(await screen.findByText(/扩展 \d+ 条边/)).toBeTruthy();
   // 选 1 个枢纽：枚举 2 次（去+回），远小于全枚举的 24 次
   expect(leftTicketCalls.length).toBeLessThanOrEqual(4);
   expect(leftTicketCalls.length).toBeGreaterThan(0);
