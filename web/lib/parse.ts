@@ -202,16 +202,6 @@ export function parseTransfer(raw: UpstreamEnvelope<TransferData> | undefined): 
   };
 }
 
-/**
- * 从官方响应里抽出候选枢纽码（D10：官方种子 + 内置兜底）。
- * `middleStationList` 形如 `['BME#白马北', 'CNW#成都南']`。
- */
-export function extractHubCodes(middleStationList: string[] | undefined): string[] {
-  const codes = (middleStationList ?? [])
-    .map((s) => String(s).split('#')[0]?.trim() ?? '')
-    .filter(Boolean);
-  return [...new Set(codes)];
-}
 
 /**
  * 解析 queryTicketPrice 响应，取出各席别价格（元）。

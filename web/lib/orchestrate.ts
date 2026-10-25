@@ -1,17 +1,20 @@
 /**
- * 查询编排 —— 分段流式（D37）
+ * 查询编排 —— 直达 + 官方基线（单次请求）
  *
- * 前端分多次请求，每段只查一部分枢纽，结果到达即回调显示。
- * 每段是独立的 Worker invocation，各有 50 子请求配额，自然分摊。
+ * 前端只发两次请求，各为独立 Worker invocation，不与上游扇出。
  *
  * 流程（产品方案第四节）：
- *   段 A：直达 + 官方中转基线（取候选枢纽种子）
- *   段 B..：按 HUBS_PER_SEGMENT 切分枢纽，逐段查询
+ *   段 A：直达
+ *   段 B：官方中转基线（`hubs=[]`，即 12306 官网的截断结果）
  *
- * 失败处理（T13/T14）：某段真错误 → 该段回调 error，其余段照常；空 data 不算错误。
+ * ⚠️ **2026-10-25 收缩范围**：「查中转」只给官方方案，**不再从 `middleStationList`
+ * 抽候选枢纽逐段补查**。原「官方种子 + 内置兜底逐枢纽枚举」是让中转结果多于官网的
+ * 手段，但它直接违反「只给官方方案」的产品定位；需要更多方案时改用「自研中转」
+ * （用户自选 1~2 个枢纽，见 `selfbuilt-query.ts`）。
+ *
+ * 失败处理（T13/T14）：真错误 → 回调 error；空 data 不算错误。
  */
 
-import { HUBS_PER_SEGMENT, FALLBACK_HUBS } from '../../shared/constants.ts';
 import type {
   FetchResult,
   LeftTicketData,
@@ -19,7 +22,6 @@ import type {
   TransferData,
   UpstreamEnvelope,
 } from '../../shared/types.ts';
-import { extractHubCodes } from './parse.ts';
 import type { TransferResponse } from './api.ts';
 
 /** 编排所需的最小 API 接口（便于测试注入） */
@@ -33,17 +35,6 @@ export interface RunQueryParams {
   from: string;
   to: string;
   date: string;
-  /** 额外排除的站码（城市内其他站） */
-  exclude?: string[];
-}
-
-/** 一段的查询结果 */
-export interface SegmentResult {
-  index: number;
-  total: number;
-  hubs: string[];
-  items: Array<SegmentItem<UpstreamEnvelope<TransferData>>>;
-  error: string | null;
 }
 
 export interface BaselineResult {
@@ -53,16 +44,13 @@ export interface BaselineResult {
 }
 
 export interface QueryResult {
-  hubs: string[];
   baseline: BaselineResult;
-  segments: SegmentResult[];
 }
 
 /** 回调集合 */
 export interface RunQueryHooks {
   onDirect?: (r: FetchResult<UpstreamEnvelope<LeftTicketData>>) => void;
   onBaseline?: (r: BaselineResult) => void;
-  onSegment?: (r: SegmentResult) => void;
   onDone?: (r: QueryResult) => void;
 }
 
@@ -75,26 +63,7 @@ function transferError(r: TransferResponse): string | null {
   return errors.length ? errors.join('；') : null;
 }
 
-/** 把枢纽切成每段 N 个。 */
-export function chunkHubs(hubs: string[], size: number = HUBS_PER_SEGMENT): string[][] {
-  const out: string[][] = [];
-  for (let i = 0; i < hubs.length; i += size) out.push(hubs.slice(i, i + size));
-  return out;
-}
-
-/**
- * 汇总候选枢纽（D10：官方种子 + 内置兜底），剔除出发/到达站自身。
- */
-export function buildHubList(
-  seed: string[],
-  exclude: string[] = [],
-  fallback: readonly string[] = FALLBACK_HUBS,
-): string[] {
-  const ex = new Set(exclude.filter(Boolean));
-  return [...new Set([...seed, ...fallback])].filter((c) => !ex.has(c));
-}
-
-/** 执行一次分段流式查询。 */
+/** 执行一次查询：直达 + 官方中转基线。 */
 export async function runQuery(
   p: RunQueryParams,
   api: QueryApi,
@@ -111,7 +80,7 @@ export async function runQuery(
   }
   hooks.onDirect?.(direct);
 
-  // ── 段 A：官方基线（拿候选枢纽种子）─────────────────
+  // ── 段 B：官方中转基线 ──────────────────────────────
   let baseline: BaselineResult;
   try {
     const r = await api.transfer({ from, to, date, hubs: [] });
@@ -122,33 +91,7 @@ export async function runQuery(
   }
   hooks.onBaseline?.(baseline);
 
-  // 从基线的原始 JSON 里抽官方候选枢纽
-  const seed: string[] = [];
-  for (const item of baseline.items) {
-    if (item.ok && item.data) {
-      seed.push(...extractHubCodes(item.data.data?.middleStationList));
-    }
-  }
-
-  // ── 段 B..：按段枚举枢纽 ────────────────────────────
-  const hubs = buildHubList(seed, [from, to, ...(p.exclude ?? [])]);
-  const segments = chunkHubs(hubs);
-  const results: SegmentResult[] = [];
-
-  for (let i = 0; i < segments.length; i++) {
-    const chunk = segments[i] ?? [];
-    let res: SegmentResult;
-    try {
-      const r = await api.transfer({ from, to, date, hubs: chunk });
-      res = { index: i, total: segments.length, hubs: chunk, items: r.items ?? [], error: transferError(r) };
-    } catch (e) {
-      res = { index: i, total: segments.length, hubs: chunk, items: [], error: String(e) };
-    }
-    results.push(res);
-    hooks.onSegment?.(res);
-  }
-
-  const done = { hubs, baseline, segments: results };
+  const done = { baseline };
   hooks.onDone?.(done);
   return done;
 }

@@ -269,7 +269,7 @@ export default function App() {
     // 丢弃 D68 阶段的候选，避免切回时看到陈旧选择
     setCandidates([]);
     setSelected([]);
-    setStatus({ text: '正在查询官方基线…', kind: 'info' });
+    setStatus({ text: '正在查询官方中转…', kind: 'info' });
 
     /** 把累积的方案重新分组排序后写进 state（传新数组引用） */
     const refresh = (): void => {
@@ -279,7 +279,7 @@ export default function App() {
 
     try {
       await runQuery(
-        { from: ctx.from.code, to: ctx.to.code, date: ctx.date, exclude: [...ctx.from.stations, ...ctx.to.stations] },
+        { from: ctx.from.code, to: ctx.to.code, date: ctx.date },
         {
           leftTicket: (p) => api.leftTicket(p, { token: ctx.token, base: API_BASE }),
           transfer: (p) => api.transfer(p, { token: ctx.token, base: API_BASE }),
@@ -291,34 +291,14 @@ export default function App() {
               if (item.ok && item.data) plansRef.current.push(...parseTransfer(item.data).plans);
             }
             refresh();
-            if (!r.ok) {
-              setStatus({ text: `官方基线查询失败：${r.error}，改用内置枢纽兜底…`, kind: 'warn' });
-            }
           },
-          onSegment: (s) => {
-            for (const item of s.items) {
-              if (item.ok && item.data) plansRef.current.push(...parseTransfer(item.data).plans);
-            }
-            refresh();
-            setStatus({
-              text:
-                `已查 ${s.index + 1}/${s.total} 段，累计 ${plansRef.current.length} 条方案` +
-                (s.error ? `（查询失败：${s.error}）` : ''),
-              kind: s.error ? 'warn' : 'info',
-            });
-          },
-          onDone: ({ baseline, segments }) => {
-            const errors = [
-              ...(!baseline.ok ? [`官方基线：${baseline.error}`] : []),
-              ...segments.filter((s) => s.error).map((s) => `第 ${s.index + 1} 段：${s.error}`),
-            ];
-            const hasSuccess = baseline.items.some((item) => item.ok) ||
-              segments.some((s) => s.items.some((item) => item.ok));
+          onDone: ({ baseline }) => {
+            const hasSuccess = baseline.items.some((item) => item.ok);
             // 成功且无错误时不报条数——标题副标题已经在报同一件事，同屏重复
-            setStatus(errors.length ? {
-              text: `${hasSuccess ? '查询部分完成' : '中转查询失败'}：中转 ${plansRef.current.length} 条方案；${errors.join('；')}`,
+            setStatus(baseline.ok ? { text: '', kind: 'info' } : {
+              text: `${hasSuccess ? '查询部分完成' : '中转查询失败'}：中转 ${plansRef.current.length} 条方案；官方基线：${baseline.error}`,
               kind: hasSuccess ? 'warn' : 'error',
-            } : { text: '', kind: 'info' });
+            });
             // 自动查最优一条的两程价格（D21）
             const best = processPlans(plansRef.current, transferSortRef.current)[0]?.best;
             for (const leg of best?.legs ?? []) {

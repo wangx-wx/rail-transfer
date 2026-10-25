@@ -67,43 +67,29 @@ test('中转全部返回 HTTP 401 时最终显示查询失败与口令错误', a
   expect(screen.queryByText(/^完成：/)).toBeNull();
 });
 
-test('基线单项失败、后续成功时最终保留部分完成警告', async () => {
-  mockTransfer((hubs) => hubs.length === 0
-    ? Response.json({ ok: true, items: [{ key: '', ok: false, error: 'HTTP 503' }] })
-    : emptySuccess(hubs));
+test('基线单项失败时显示查询失败与原因', async () => {
+  mockTransfer(() => Response.json({ ok: true, items: [{ key: '', ok: false, error: 'HTTP 503' }] }));
   queryTransfer();
-  expect(await screen.findByText(/^查询部分完成：.*官方基线.*HTTP 503/)).toBeTruthy();
+  expect(await screen.findByText(/^中转查询失败：.*官方基线.*HTTP 503/)).toBeTruthy();
 });
 
-test('整段网络异常后继续查询，最终保留失败段和原因', async () => {
-  let failed = false;
-  const calls = mockTransfer((hubs) => {
-    if (hubs.length && !failed) {
-      failed = true;
-      throw new Error('网络连接失败');
-    }
-    return emptySuccess(hubs);
+test('基线网络异常时保留失败原因，不吞成空结果', async () => {
+  const calls = mockTransfer(() => {
+    throw new Error('网络连接失败');
   });
   queryTransfer();
-  expect(await screen.findByText(/^查询部分完成：.*第 1 段.*网络连接失败/)).toBeTruthy();
-  expect(calls.length).toBeGreaterThan(2);
+  expect(await screen.findByText(/^中转查询失败：.*网络连接失败/)).toBeTruthy();
+  expect(calls).toHaveLength(1); // 只查官方基线一次，无补查
 });
 
-test('单枢纽失败仍保留同段成功方案，后续成功段不覆盖最终警告', async () => {
-  let firstSegment = true;
-  mockTransfer((hubs) => {
-    if (!hubs.length || !firstSegment) return emptySuccess(hubs);
-    firstSegment = false;
-    return Response.json({
-      ok: true,
-      items: hubs.map((key, index) => index === 0
-        ? { key, ok: false, error: '枢纽上游失败' }
-        : { key, ok: true, data: { data: { middleList: index === 1 ? [transferFixture.data.middleList[0]] : [] } } }),
-    });
-  });
+test('基线返回方案时正常展示，不误报失败', async () => {
+  mockTransfer(() => Response.json({
+    ok: true,
+    items: [{ key: '', ok: true, data: { data: { middleList: [transferFixture.data.middleList[0]] } } }],
+  }));
   queryTransfer();
-  expect(await screen.findByText(/^查询部分完成：中转 1 条方案；.*枢纽上游失败/)).toBeTruthy();
-  expect(screen.getByText('G8735')).toBeTruthy();
+  expect(await screen.findByText('G8735')).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 });
 
 test('所有单项失败时不把成功批次外壳当作查询成功', async () => {

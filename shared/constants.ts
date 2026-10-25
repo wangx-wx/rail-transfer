@@ -33,8 +33,6 @@ export const LONG_WAIT_THRESHOLD = 120;
 export const RISK_WAIT_THRESHOLD = 20;
 
 // ── 请求编排（D37 / T11 / T12）────────────────────────────
-/** 每个分段查询的枢纽数（T11） */
-export const HUBS_PER_SEGMENT = 6;
 /** Workers Free 版子请求上限，缓存调用共享此配额（4.1） */
 export const MAX_SUBREQUESTS = 50;
 
@@ -64,34 +62,6 @@ export const MIN_HUBS = 4;
 
 /** 加权排序的绕行惩罚（分钟，D63）：疑似绕远方案在排序里加此惩罚 */
 export const DETOUR_PENALTY_MINUTES = 60;
-
-// ── 枢纽兜底清单（D10：官方种子 + 内置兜底）──────────────
-/**
- * 全国主要换乘枢纽。官方 `middleStationList` 在弱线路上只给 1 个候选（5.9），
- * 用此清单兜底，保证枚举广度。
- */
-export const FALLBACK_HUBS = [
-  'VNP', // 北京南
-  'BXP', // 北京西
-  'TJP', // 天津
-  'JGK', // 济南西
-  'UUH', // 徐州东
-  'NKH', // 南京南
-  'AOH', // 上海虹桥
-  'HGH', // 杭州东
-  'ENH', // 合肥南
-  'WHN', // 武汉
-  'ZAF', // 郑州东
-  'SJP', // 石家庄
-  'CWQ', // 长沙南
-  'EAY', // 西安北
-  'ICW', // 成都东
-  'CUW', // 重庆北
-  'IZQ', // 广州南
-  'IOQ', // 深圳北
-  'NXG', // 南昌西
-  'FZS', // 福州
-];
 
 // ── 席别（D9 / D26）──────────────────────────────────────
 /**

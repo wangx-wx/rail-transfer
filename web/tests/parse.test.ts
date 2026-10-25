@@ -12,7 +12,6 @@ import {
   parseLeftTicket,
   parseTransfer,
   parseTransferItem,
-  extractHubCodes,
   parsePrice,
 } from '../lib/parse.ts';
 import type {
@@ -185,12 +184,6 @@ test('parseTransferLeg：席别字段缺失时为 undefined，不伪造成空串
   expect(leg.seats.ZE).toBeUndefined();
   expect(leg.seats.ZY).toBeUndefined();
   expect(leg.seats.SWZ).toBeUndefined();
-});
-
-test('extractHubCodes：从 "码#站名" 抽码并去重', () => {
-  expect(extractHubCodes(['BME#白马北', 'CNW#成都南', 'BME#白马北'])).toEqual(['BME', 'CNW']);
-  expect(extractHubCodes([])).toEqual([]);
-  expect(extractHubCodes(undefined)).toEqual([]);
 });
 
 // ── parsePrice（按值取，键归一到席别码）──────────────────
