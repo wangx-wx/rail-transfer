@@ -13,6 +13,7 @@ import {
   classify,
   initCookie,
   resetCookieCache,
+  parseQueryPath,
   fetchLeftTicket,
   fetchTransfer,
   fetchTransferBatch,
@@ -147,6 +148,45 @@ test('fetchLeftTicket：先 init 再 query，且带 Cookie', async () => {
   expect(f.calls[0]!.url).toMatch(/\/init$/);
   expect(f.calls[1]!.url).toMatch(/queryG\?leftTicketDTO\.train_date=2026-10-07/);
   expect((f.calls[1]!.opts.headers as Record<string, string>)['Cookie']).toMatch(/JSESSIONID=xyz/);
+});
+
+// ── 查询接口名探测（12306 会换名：queryO/queryX/queryZ/queryG）──
+test('parseQueryPath：从 init HTML 读 CLeftTicketUrl', () => {
+  expect(parseQueryPath("var CLeftTicketUrl = 'leftTicket/queryG';")).toBe('/otn/leftTicket/queryG');
+  expect(parseQueryPath("var CLeftTicketUrl = 'leftTicket/queryX'")).toBe('/otn/leftTicket/queryX');
+  // 页面压缩后可能没有分号、可能多空格
+  expect(parseQueryPath("var CLeftTicketUrl='leftTicket/queryZ'")).toBe('/otn/leftTicket/queryZ');
+});
+
+test('parseQueryPath：读不到或值不合法 → null（回退默认）', () => {
+  expect(parseQueryPath('<html>no var here</html>')).toBeNull();
+  expect(parseQueryPath('')).toBeNull();
+  // 防路径污染：只接受 leftTicket/<字母数字>，绝不能是绝对 URL 或跨路径
+  expect(parseQueryPath("var CLeftTicketUrl = 'https://evil.com/x';")).toBeNull();
+  expect(parseQueryPath("var CLeftTicketUrl = '../passport/web/login';")).toBeNull();
+});
+
+test('fetchLeftTicket：上游换接口名时自动跟随（不再写死 queryG）', async () => {
+  const f = mockFetch((url) =>
+    url.includes('/init')
+      ? fakeRes({
+          body: "var CLeftTicketUrl = 'leftTicket/queryX';",
+          cookies: ['JSESSIONID=xyz; Path=/'],
+        })
+      : fakeRes({ body: '{"data":{"result":[]}}' }),
+  );
+  await fetchLeftTicket({ from: 'VNP', to: 'AOH', date: '2026-10-07', fetchImpl: f });
+  expect(f.calls[1]!.url).toMatch(/\/otn\/leftTicket\/queryX\?/);
+});
+
+test('fetchLeftTicket：init 无 CLeftTicketUrl → 回退 queryG', async () => {
+  const f = mockFetch((url) =>
+    url.includes('/init')
+      ? fakeRes({ body: '<html></html>', cookies: ['a=1'] })
+      : fakeRes({ body: '{"data":{"result":[]}}' }),
+  );
+  await fetchLeftTicket({ from: 'VNP', to: 'AOH', date: '2026-10-07', fetchImpl: f });
+  expect(f.calls[1]!.url).toMatch(/\/otn\/leftTicket\/queryG\?/);
 });
 
 // ── fetchTransfer ────────────────────────────────────────

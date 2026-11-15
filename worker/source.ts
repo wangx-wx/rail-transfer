@@ -117,25 +117,56 @@ async function request(
  * @returns `k=v; k=v` 形式的 Cookie 头；失败返回空串
  */
 const COOKIE_TTL_MS = 5 * 60 * 1000;
-let cookieCache: { value: string; expires: number } | null = null;
+
+/** 探测失败时的兜底接口名（当前线上值） */
+const DEFAULT_QUERY_PATH = '/otn/leftTicket/queryG';
+
+let cookieCache: { value: string; expires: number; queryPath: string | null } | null = null;
 
 /** 清空 cookie 缓存（cookie 失效时重取；单测隔离用） */
 export function resetCookieCache(): void {
   cookieCache = null;
 }
 
+/** 当前应使用的余票接口路径（探测不到时回退默认） */
+function currentQueryPath(): string {
+  return cookieCache?.queryPath ?? DEFAULT_QUERY_PATH;
+}
+
+/**
+ * 从 init 的 HTML 里读出当前余票接口名。
+ *
+ * 12306 会不定期换名（历史上走过 `queryO` → `queryX` → `queryZ` → `queryG`），
+ * 页面里 `var CLeftTicketUrl = 'leftTicket/queryG';` 是唯一权威来源。
+ *
+ * ⚠️ 必须严格校验：这个值会被拼进上游 URL，若放任任意字符串会导致
+ * **路径污染**（被导向 `/passport/web/login` 或外部地址）。只接受
+ * `leftTicket/<字母数字>` 形态，其余一律返回 null 回退默认。
+ *
+ * 注意页面可能被压缩成无空格、无分号的写法，故正则不锚定分隔符。
+ */
+export function parseQueryPath(html: string): string | null {
+  const m = /CLeftTicketUrl\s*=\s*['"]([^'"]+)['"]/.exec(html);
+  if (!m) return null;
+  const value = m[1]!.trim();
+  if (!/^leftTicket\/[A-Za-z0-9]+$/.test(value)) return null;
+  return `/otn/${value}`;
+}
+
 export async function initCookie(deps: SourceDeps = {}): Promise<string> {
   const now = Date.now();
   if (cookieCache && cookieCache.expires > now) return cookieCache.value;
 
-  const { res } = await request('/otn/leftTicket/init', {}, deps);
+  const { res, text } = await request('/otn/leftTicket/init', {}, deps);
   if ('error' in res) return '';
   if (res.status !== 200) return '';
   if ((res.headers.get('location') ?? '').includes('error.html')) return '';
   const value = extractCookies(res)
     .map((s) => s.split(';')[0])
     .join('; ');
-  if (value) cookieCache = { value, expires: now + COOKIE_TTL_MS };
+  // 接口名随 cookie 一起缓存：同一份 init 响应的两个产物，分开缓存会不一致
+  const queryPath = parseQueryPath(text);
+  if (value) cookieCache = { value, expires: now + COOKIE_TTL_MS, queryPath };
   return value;
 }
 
@@ -154,6 +185,9 @@ export interface LeftTicketParams extends SourceDeps {
  *
  * cookie 复用（2026-10-13 修订 T8）：复用缓存 cookie，省掉每次的 init 往返。
  * 若复用后被拦（302→error.html，cookie 可能已失效），**清缓存重取并重试一次**。
+ *
+ * 接口名探测（2026-11-15）：路径不再写死 `queryG`，改用 init 页面里的
+ * `CLeftTicketUrl`（见 `parseQueryPath`）；读不到时回退 `queryG`。
  */
 export async function fetchLeftTicket({
   from,
@@ -161,9 +195,12 @@ export async function fetchLeftTicket({
   date,
   fetchImpl = globalThis.fetch,
 }: LeftTicketParams): Promise<FetchResult<UpstreamEnvelope<unknown>>> {
-  const attempted = async (cookie: string): Promise<{ blocked: boolean; result: FetchResult<UpstreamEnvelope<unknown>> }> => {
+  const attempted = async (
+    cookie: string,
+    path: string,
+  ): Promise<{ blocked: boolean; result: FetchResult<UpstreamEnvelope<unknown>> }> => {
     const { res, text } = await request(
-      '/otn/leftTicket/queryG',
+      path,
       {
         'leftTicketDTO.train_date': date,
         'leftTicketDTO.from_station': from,
@@ -178,14 +215,14 @@ export async function fetchLeftTicket({
   };
 
   const cookie = await initCookie({ fetchImpl });
-  const first = await attempted(cookie);
+  const first = await attempted(cookie, currentQueryPath());
   if (!first.blocked) return first.result;
 
   // cookie 可能已失效：清缓存、重取，再试一次
   resetCookieCache();
   const fresh = await initCookie({ fetchImpl });
   if (fresh === cookie) return first.result; // 没取到新 cookie，不空转
-  return (await attempted(fresh)).result;
+  return (await attempted(fresh, currentQueryPath())).result;
 }
 
 /** 查询单个枢纽中转方案的参数 */
