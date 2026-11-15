@@ -60,9 +60,52 @@ test('parseTrainRow：数字余票 → count，无票 → available=false', () =
   expect(ze.count).toBe(1);
 });
 
-test('parseTrainRow：席别齐全且顺序稳定', () => {
+test('parseTrainRow：席别齐全且顺序稳定（D77 的 8 个常见席别）', () => {
   const t = parseTrainRow(leftFixture().data.result[0]!);
-  expect(t.seats.map((s) => s.code)).toEqual(['WZ', 'YZ', 'YW', 'GR', 'TZ', 'SWZ', 'ZY', 'ZE']);
+  expect(t.seats.map((s) => s.code)).toEqual(['WZ', 'YZ', 'YW', 'RW', 'GR', 'SWZ', 'ZY', 'ZE']);
+});
+
+/**
+ * 列位映射回归测试。
+ *
+ * 依据：12306 官方前端 `queryLeftTicket_end_js.js` 的
+ * `rw_num=da[23]` / `gr_num=da[21]` / `tz_num=da[25]` / `srrb_num=da[33]`，
+ * 以及 `seatTypeCodeForName` 里 `SRRB_→F（动卧）`。
+ *
+ * 曾经的 bug：23 列被当成「高级软卧」、33 列被当成「特等座」，
+ * 导致软卧余票被显示成高级软卧，且真实软卧在有票时被漏读。
+ */
+test('parseTrainRow：23 列是软卧，不是高级软卧（实网样本）', () => {
+  const { trains } = parseLeftTicket(fixture<LeftTicketFixture>('left-ticket-soft-sleeper.json'));
+  const k507 = trains.find((t) => t.trainCode === 'K507')!;
+
+  const rw = k507.seats.find((s) => s.code === 'RW')!;
+  expect(rw).toBeDefined();
+  expect(rw.name).toBe('软卧');
+  expect(rw.available).toBe(true);
+  expect(rw.count).toBe(2); // K507 软卧 2 张
+
+  // 高级软卧必须来自 21 列（该车为空），不能从 23 列抢数据
+  const gr = k507.seats.find((s) => s.code === 'GR')!;
+  expect(gr.name).toBe('高级软卧');
+  expect(gr.raw).toBe('');
+  expect(gr.available).toBe(false);
+});
+
+test('parseTrainRow：软卧「无」时 available=false，与「有票」区分', () => {
+  const { trains } = parseLeftTicket(fixture<LeftTicketFixture>('left-ticket-soft-sleeper.json'));
+  const k545 = trains.find((t) => t.trainCode === 'K545')!;
+
+  const rw = k545.seats.find((s) => s.code === 'RW')!;
+  expect(rw.raw).toBe('无');
+  expect(rw.available).toBe(false);
+});
+
+test('SEAT_COLUMNS：不再把 33 列当特等座（33 列是动卧 srrb_num）', () => {
+  const { trains } = parseLeftTicket(leftFixture());
+  // 全部车次都不应产出 TZ 席别——D77 明确不解析特等座
+  const tzSeats = trains.flatMap((t) => t.seats.filter((s) => s.code === 'TZ'));
+  expect(tzSeats).toHaveLength(0);
 });
 
 test('parseLeftTicket：55 趟车 + stationMap', () => {

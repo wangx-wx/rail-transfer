@@ -105,8 +105,17 @@ export const SEAT_CODE_NAME: Record<string, string> = {
  * leftTicket/queryG 的 `result[]` 是 58 列 `|` 分隔字符串。
  * 以下为座位余票列（0-indexed）。
  *
- * ⚠️ 开放项：席别编码无权威文档（产品方案开放项 2）。
- * 已用 spike/tickets.json 实测确认的列见 `confirmed`；其余按经典映射推测，待实测反推。
+ * 列位来源（**权威**）：12306 官方前端 `queryLeftTicket_end_js.js` 逐列赋值
+ *   `gg_num=da[20]` `gr_num=da[21]` `qt_num=da[22]` `rw_num=da[23]` `rz_num=da[24]`
+ *   `tz_num=da[25]` `wz_num=da[26]` `yb_num=da[27]` `yw_num=da[28]` `yz_num=da[29]`
+ *   `ze_num=da[30]` `zy_num=da[31]` `swz_num=da[32]` `srrb_num=da[33]`
+ * 并用实网样本交叉验证（`test/fixtures/left-ticket-soft-sleeper.json`：
+ * K507 `seatTypes=3411` 含软卧码 `4`，第 23 列为 `2`）。
+ *
+ * ⚠️ 2026-11-15 修正：此前 23 列误标为「高级软卧」、33 列误标为「特等座」。
+ * 33 列实为 `srrb_num`（官方 `SRRB_→F`，即**动卧**），特等座在 25 列。
+ * D77 规定只解析 8 个常见席别，特等座/软座/动卧等不入列，故此处不收录 25/33。
+ *
  * 值为「无」表示无票，纯数字表示余票数，其他（如「有」）表示有票但未公开数量。
  */
 /** 座位列定义 */
@@ -123,10 +132,10 @@ export interface SeatColumn {
 
 export const SEAT_COLUMNS: readonly SeatColumn[] = [
   { index: 26, code: 'WZ', name: '无座', confirmed: true },
-  { index: 29, code: 'YZ', name: '硬座', confirmed: false },
-  { index: 28, code: 'YW', name: '硬卧', confirmed: false },
-  { index: 23, code: 'GR', name: '高级软卧', confirmed: false },
-  { index: 33, code: 'TZ', name: '特等座', confirmed: false },
+  { index: 29, code: 'YZ', name: '硬座', confirmed: true },
+  { index: 28, code: 'YW', name: '硬卧', confirmed: true },
+  { index: 23, code: 'RW', name: '软卧', confirmed: true },
+  { index: 21, code: 'GR', name: '高级软卧', confirmed: true },
   { index: 32, code: 'SWZ', name: '商务座', confirmed: true },
   { index: 31, code: 'ZY', name: '一等座', confirmed: true },
   { index: 30, code: 'ZE', name: '二等座', confirmed: true },
