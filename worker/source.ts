@@ -8,7 +8,7 @@
  * **不做业务解析**（解析在前端）。只负责区分「真错误」与「正常空结果」（T14）。
  */
 
-import { KYFW, UA, COL } from '../shared/constants.ts';
+import { KYFW, SEARCH_12306, UA, COL } from '../shared/constants.ts';
 import type { FetchResult, UpstreamEnvelope } from '../shared/types.ts';
 
 /** 可注入的 fetch（测试用 mock；生产用全局 fetch） */
@@ -351,6 +351,63 @@ export async function fetchPrice({
       to_station_no: toStationNo,
       seat_types: seatTypes,
       train_date: date,
+    },
+    { fetchImpl },
+  );
+  const c = classify(res, text);
+  if (!c.ok) return { ok: false, error: c.error ?? '未知错误' };
+  return { ok: true, data: JSON.parse(text) };
+}
+
+/** 按车次号模糊搜索内部编号的参数 */
+export interface TrainSearchParams extends SourceDeps {
+  keyword: string;
+  /** 'YYYY-MM-DD' 或 'YYYYMMDD' */
+  date: string;
+}
+
+/** 按车次号模糊搜索列车列表（获取 train_no、始发终到站等）。 */
+export async function fetchTrainSearch({
+  keyword,
+  date,
+  fetchImpl = globalThis.fetch,
+}: TrainSearchParams): Promise<FetchResult<UpstreamEnvelope<unknown>>> {
+  const url = new URL('/search/v1/train/search', SEARCH_12306);
+  url.searchParams.set('keyword', keyword.trim().toUpperCase());
+  url.searchParams.set('date', date.replace(/-/g, ''));
+  const headers: Record<string, string> = { 'User-Agent': UA, Referer: 'https://www.12306.cn/' };
+  let res: RawResponse;
+  let text = '';
+  try {
+    res = await fetchImpl(url.toString(), { headers, redirect: 'manual' });
+    text = await res.text();
+  } catch (e) {
+    res = { error: String(e) };
+  }
+  const c = classify(res, text);
+  if (!c.ok) return { ok: false, error: c.error ?? '未知错误' };
+  return { ok: true, data: JSON.parse(text) };
+}
+
+/** 按内部编号查询完整时刻表的参数 */
+export interface TrainInfoParams extends SourceDeps {
+  trainNo: string;
+  /** 'YYYY-MM-DD' */
+  date: string;
+}
+
+/** 按内部编号查询全线经停时刻表（无需站序参数）。 */
+export async function fetchTrainInfo({
+  trainNo,
+  date,
+  fetchImpl = globalThis.fetch,
+}: TrainInfoParams): Promise<FetchResult<UpstreamEnvelope<unknown>>> {
+  const { res, text } = await request(
+    '/otn/queryTrainInfo/query',
+    {
+      'leftTicketDTO.train_no': trainNo,
+      'leftTicketDTO.train_date': date,
+      rand_code: '',
     },
     { fetchImpl },
   );

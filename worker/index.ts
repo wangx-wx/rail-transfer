@@ -19,7 +19,14 @@
  * ⚠️ 不依赖 Edge TTL 默认值（Free 版最小值 2 小时）。
  */
 
-import { fetchLeftTicket, fetchTransferBatch, fetchStopover, fetchPrice } from './source.ts';
+import {
+  fetchLeftTicket,
+  fetchTransferBatch,
+  fetchStopover,
+  fetchPrice,
+  fetchTrainSearch,
+  fetchTrainInfo,
+} from './source.ts';
 import { fetchDriving, fetchTransit, isValidLatLng } from './tencent.ts';
 import type { FetchLike } from './source.ts';
 
@@ -128,6 +135,18 @@ const ROUTES: Record<string, RouteHandler> = {
       fromStationNo: req(q, 'from_station_no'),
       toStationNo: req(q, 'to_station_no'),
       seatTypes: req(q, 'seat_types'),
+      date: req(q, 'date'),
+      ...deps,
+    }),
+  '/api/train-search': (q, deps) =>
+    fetchTrainSearch({
+      keyword: req(q, 'keyword'),
+      date: req(q, 'date'),
+      ...deps,
+    }),
+  '/api/train-info': (q, deps) =>
+    fetchTrainInfo({
+      trainNo: req(q, 'train_no'),
       date: req(q, 'date'),
       ...deps,
     }),

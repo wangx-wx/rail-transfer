@@ -7,6 +7,7 @@
 
 // ── 上游接口白名单（T3：不做开放代理）──────────────────────
 export const KYFW = 'https://kyfw.12306.cn';
+export const SEARCH_12306 = 'https://search.12306.cn';
 
 /** 允许 Worker 转发的上游路径（T3）。白名单之外一律拒绝。 */
 export const ALLOWED_PATHS = [
@@ -15,6 +16,7 @@ export const ALLOWED_PATHS = [
   '/lcquery/queryG',
   '/otn/czxx/queryByTrainNo',
   '/otn/leftTicket/queryTicketPrice',
+  '/otn/queryTrainInfo/query',
 ] as const;
 
 /** 伪装 UA —— 12306 对无 UA 请求会返回 error.html */
@@ -162,6 +164,8 @@ export const COL = {
   toStationNo: 17,
   /** 该车次的席别码串（如 `9MOO` / `1341`）；查价接口的 `seat_types` 参数来源 */
   seatTypes: 35,
+  /** 车次特性标识位（`5#1#Q0304#...`：智/复/静/馨/动感号/铺/敬） */
+  dwFlag: 46,
 } as const;
 
 /** 无票标记 */

@@ -285,3 +285,25 @@ test('/api/transit：不改动既有 12306 端点的缓存行为', async () => {
   await handleRequest(req('/api/left-ticket?from=VNP&to=AOH&date=2026-10-07'), {}, { fetchImpl: f, cache });
   expect(cache.store.size).toBe(1);
 });
+
+test('/api/train-search：转发到 search.12306.cn 并格式化日期为 YYYYMMDD', async () => {
+  const f = okFetch();
+  const res = await handleRequest(req('/api/train-search?keyword=g8&date=2026-12-07'), {}, { fetchImpl: f });
+  expect(res.status).toBe(200);
+  const u = new URL(f.calls[0]!.url);
+  expect(u.origin).toBe('https://search.12306.cn');
+  expect(u.pathname).toBe('/search/v1/train/search');
+  expect(u.searchParams.get('keyword')).toBe('G8');
+  expect(u.searchParams.get('date')).toBe('20261207');
+});
+
+test('/api/train-info：转发到 queryTrainInfo/query', async () => {
+  const f = okFetch();
+  const res = await handleRequest(req('/api/train-info?train_no=5l000000G802&date=2026-12-07'), {}, { fetchImpl: f });
+  expect(res.status).toBe(200);
+  const u = new URL(f.calls[0]!.url);
+  expect(u.origin).toBe('https://kyfw.12306.cn');
+  expect(u.pathname).toBe('/otn/queryTrainInfo/query');
+  expect(u.searchParams.get('leftTicketDTO.train_no')).toBe('5l000000G802');
+  expect(u.searchParams.get('leftTicketDTO.train_date')).toBe('2026-12-07');
+});
