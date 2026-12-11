@@ -260,3 +260,49 @@ test('cookie 失效：queryG 被拦 → 清缓存重取并重试一次', async (
   expect(initN).toBe(2); // 重取了一次 cookie
   expect(out.ok).toBe(true);
 });
+
+test('fetchLeftTicket：透传学生票 purposeCodes（非法值回退 ADULT）', async () => {
+  const f = mockFetch((url) =>
+    url.includes('/init')
+      ? fakeRes({ body: '{}', cookies: ['JSESSIONID=a; Path=/'] })
+      : fakeRes({ body: '{"data":{"result":[]}}' }),
+  );
+  await fetchLeftTicket({ from: 'VNP', to: 'AOH', date: '2026-10-07', purposeCodes: '0X00', fetchImpl: f });
+  await fetchLeftTicket({ from: 'VNP', to: 'AOH', date: '2026-10-07', purposeCodes: 'INVALID', fetchImpl: f });
+  const queryCalls = f.calls.filter((c) => c.url.includes('/leftTicket/query'));
+  expect(new URL(queryCalls[0]!.url).searchParams.get('purpose_codes')).toBe('0X00');
+  expect(new URL(queryCalls[1]!.url).searchParams.get('purpose_codes')).toBe('ADULT');
+});
+
+test('fetchTransfer：透传原生分页 resultIndex、isShowWZ、学生票 purposeCodes 并做安全规范化', async () => {
+  const f = mockFetch(() => fakeRes({ body: '{"data":{"middleList":[]}}' }));
+  await fetchTransfer({
+    from: 'VNP',
+    to: 'AOH',
+    date: '2026-10-07',
+    hub: 'NKH',
+    resultIndex: 20,
+    isShowWZ: 'Y',
+    purposeCodes: '0X00',
+    fetchImpl: f,
+  });
+  await fetchTransfer({
+    from: 'VNP',
+    to: 'AOH',
+    date: '2026-10-07',
+    resultIndex: -5,
+    isShowWZ: 'bad',
+    purposeCodes: 'bad',
+    fetchImpl: f,
+  });
+  const u1 = new URL(f.calls[0]!.url);
+  expect(u1.searchParams.get('middle_station')).toBe('NKH');
+  expect(u1.searchParams.get('result_index')).toBe('20');
+  expect(u1.searchParams.get('isShowWZ')).toBe('Y');
+  expect(u1.searchParams.get('purpose_codes')).toBe('0X');
+
+  const u2 = new URL(f.calls[1]!.url);
+  expect(u2.searchParams.get('result_index')).toBe('0');
+  expect(u2.searchParams.get('isShowWZ')).toBe('N');
+  expect(u2.searchParams.get('purpose_codes')).toBe('00');
+});

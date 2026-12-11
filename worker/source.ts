@@ -170,12 +170,38 @@ export async function initCookie(deps: SourceDeps = {}): Promise<string> {
   return value;
 }
 
+/** 规范化直达余票乘客类型：学生票为 0X00，默认 ADULT */
+function normalizeLeftTicketPurpose(code?: string): 'ADULT' | '0X00' {
+  const v = String(code ?? '').trim().toUpperCase();
+  return v === '0X00' || v === '0X' ? '0X00' : 'ADULT';
+}
+
+/** 规范化官方中转乘客类型：学生票为 0X，默认 00 */
+function normalizeTransferPurpose(code?: string): '00' | '0X' {
+  const v = String(code ?? '').trim().toUpperCase();
+  return v === '0X' || v === '0X00' ? '0X' : '00';
+}
+
+/** 规范化官方中转分页偏移量：非负整数字符串，默认 '0' */
+function normalizeResultIndex(value?: string | number): string {
+  const n = Number.parseInt(String(value ?? '0'), 10);
+  return Number.isFinite(n) && n >= 0 ? String(n) : '0';
+}
+
+/** 规范化官方中转是否包含无座：默认 'N' */
+function normalizeShowWZ(value?: string | boolean): 'Y' | 'N' {
+  if (value === true) return 'Y';
+  return String(value ?? '').trim().toUpperCase() === 'Y' ? 'Y' : 'N';
+}
+
 /** 查询余票（直达）的参数 */
 export interface LeftTicketParams extends SourceDeps {
   from: string;
   to: string;
   /** 'YYYY-MM-DD' */
   date: string;
+  /** 乘客类型：'ADULT'（默认）或 '0X00'（学生票） */
+  purposeCodes?: string;
 }
 
 /**
@@ -193,8 +219,10 @@ export async function fetchLeftTicket({
   from,
   to,
   date,
+  purposeCodes,
   fetchImpl = globalThis.fetch,
 }: LeftTicketParams): Promise<FetchResult<UpstreamEnvelope<unknown>>> {
+  const purpose = normalizeLeftTicketPurpose(purposeCodes);
   const attempted = async (
     cookie: string,
     path: string,
@@ -205,7 +233,7 @@ export async function fetchLeftTicket({
         'leftTicketDTO.train_date': date,
         'leftTicketDTO.from_station': from,
         'leftTicketDTO.to_station': to,
-        purpose_codes: 'ADULT',
+        purpose_codes: purpose,
       },
       { cookie, fetchImpl },
     );
@@ -232,6 +260,12 @@ export interface TransferParams extends SourceDeps {
   date: string;
   /** 枢纽站码；空串 = 官方默认 Top-N */
   hub?: string;
+  /** 原生分页偏移量（默认 '0'，翻页传上一页返回的 data.result_index） */
+  resultIndex?: string | number;
+  /** 是否包含无座中转（'N' 默认 / 'Y'） */
+  isShowWZ?: string | boolean;
+  /** 乘客类型：'00'（成人默认）或 '0X'（学生票） */
+  purposeCodes?: string;
 }
 
 /**
@@ -245,6 +279,9 @@ export async function fetchTransfer({
   to,
   date,
   hub = '',
+  resultIndex,
+  isShowWZ,
+  purposeCodes,
   fetchImpl = globalThis.fetch,
 }: TransferParams): Promise<FetchResult<UpstreamEnvelope<unknown>>> {
   const { res, text } = await request(
@@ -254,10 +291,10 @@ export async function fetchTransfer({
       from_station_telecode: from,
       to_station_telecode: to,
       middle_station: hub,
-      result_index: '0',
+      result_index: normalizeResultIndex(resultIndex),
       can_query: 'Y',
-      isShowWZ: 'N',
-      purpose_codes: '00',
+      isShowWZ: normalizeShowWZ(isShowWZ),
+      purpose_codes: normalizeTransferPurpose(purposeCodes),
       channel: 'E',
     },
     { fetchImpl },
@@ -273,6 +310,9 @@ export interface TransferBatchParams extends SourceDeps {
   to: string;
   date: string;
   hubs: string[];
+  resultIndex?: string | number;
+  isShowWZ?: string | boolean;
+  purposeCodes?: string;
 }
 
 /**
@@ -284,11 +324,14 @@ export async function fetchTransferBatch({
   to,
   date,
   hubs,
+  resultIndex,
+  isShowWZ,
+  purposeCodes,
   fetchImpl = globalThis.fetch,
 }: TransferBatchParams): Promise<Array<{ key: string; ok: boolean; data?: unknown; error?: string }>> {
   const out: Array<{ key: string; ok: boolean; data?: unknown; error?: string }> = [];
   for (const hub of hubs) {
-    const r = await fetchTransfer({ from, to, date, hub, fetchImpl });
+    const r = await fetchTransfer({ from, to, date, hub, resultIndex, isShowWZ, purposeCodes, fetchImpl });
     out.push(r.ok ? { key: hub, ok: true, data: r.data } : { key: hub, ok: false, error: r.error });
   }
   return out;

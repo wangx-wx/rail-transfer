@@ -307,3 +307,38 @@ test('/api/train-info：转发到 queryTrainInfo/query', async () => {
   expect(u.searchParams.get('leftTicketDTO.train_no')).toBe('5l000000G802');
   expect(u.searchParams.get('leftTicketDTO.train_date')).toBe('2026-12-07');
 });
+
+test('/api/transfer：透传 result_index / is_show_wz / purpose_codes 且不同分页独立缓存', async () => {
+  const cache = fakeCache();
+  const f = okFetch();
+  await handleRequest(
+    req('/api/transfer?from=VNP&to=AOH&date=2026-10-07&result_index=10&is_show_wz=Y&purpose_codes=0X'),
+    {},
+    { fetchImpl: f, cache },
+  );
+  await handleRequest(
+    req('/api/transfer?from=VNP&to=AOH&date=2026-10-07&result_index=20&is_show_wz=Y&purpose_codes=0X'),
+    {},
+    { fetchImpl: f, cache },
+  );
+  expect(f.calls).toHaveLength(2);
+  expect(cache.store.size).toBe(2);
+  const u1 = new URL(f.calls[0]!.url);
+  expect(u1.searchParams.get('result_index')).toBe('10');
+  expect(u1.searchParams.get('isShowWZ')).toBe('Y');
+  expect(u1.searchParams.get('purpose_codes')).toBe('0X');
+  const u2 = new URL(f.calls[1]!.url);
+  expect(u2.searchParams.get('result_index')).toBe('20');
+});
+
+test('/api/left-ticket：透传 purpose_codes=0X00 学生票参数', async () => {
+  const f = okFetch('{"data":{"result":[]}}');
+  const res = await handleRequest(
+    req('/api/left-ticket?from=VNP&to=AOH&date=2026-10-07&purpose_codes=0X00'),
+    {},
+    { fetchImpl: f, cache: fakeCache() },
+  );
+  expect(res.status).toBe(200);
+  const qCall = f.calls.find((c) => c.url.includes('/leftTicket/query'));
+  expect(new URL(qCall!.url).searchParams.get('purpose_codes')).toBe('0X00');
+});

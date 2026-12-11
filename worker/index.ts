@@ -104,7 +104,13 @@ async function connectionRoute(
 /** 路由表：路径 → 处理函数 */
 const ROUTES: Record<string, RouteHandler> = {
   '/api/left-ticket': (q, deps) =>
-    fetchLeftTicket({ from: req(q, 'from'), to: req(q, 'to'), date: req(q, 'date'), ...deps }),
+    fetchLeftTicket({
+      from: req(q, 'from'),
+      to: req(q, 'to'),
+      date: req(q, 'date'),
+      purposeCodes: q.get('purpose_codes') ?? q.get('purposeCodes') ?? undefined,
+      ...deps,
+    }),
   '/api/transfer': async (q, deps) => {
     const hubs = (q.get('hubs') ?? '')
       .split(',')
@@ -115,6 +121,9 @@ const ROUTES: Record<string, RouteHandler> = {
       to: req(q, 'to'),
       date: req(q, 'date'),
       hubs: hubs.length ? hubs : [''],
+      resultIndex: q.get('result_index') ?? q.get('resultIndex') ?? undefined,
+      isShowWZ: q.get('is_show_wz') ?? q.get('isShowWZ') ?? undefined,
+      purposeCodes: q.get('purpose_codes') ?? q.get('purposeCodes') ?? undefined,
       ...deps,
     });
     return { ok: true, items };
