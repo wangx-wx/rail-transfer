@@ -1,45 +1,26 @@
 /**
- * 本地开发服务器（零依赖）
+ * 本地开发服务器（单进程，不需要 wrangler）
  *
  * 用法：node tools/dev-server.mjs [端口，默认 8765]
  *
  * 同时承担两件事：
- *   1. 静态托管 web/ 与 shared/（前端零构建，原生 ESM 直接加载）
- *   2. /api/* 直接调用 worker/index.ts 的 handleRequest（进程内）
+ *   1. 前端：用 **Vite 中间件模式**编译并托管（TSX / HMR 都能用）
+ *   2. /api/*：直接调用 worker/index.ts 的 handleRequest（进程内）
  *
- * 因为取数层环境无关（全局 fetch + getSetCookie），本地无需 wrangler、
- * 无需安装任何依赖即可跑通完整链路（满足「不安装其他应用」的要求）。
+ * 与 `npm run dev` 的区别：那条路把 /api 代理到 localhost:8787，需要另起
+ * `wrangler dev`；这里把 Worker 直接跑在 Node 进程里，一条命令即可。
+ * 取数层环境无关（全局 fetch + getSetCookie），故无需 wrangler。
  */
 
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { extname, join, normalize } from 'node:path';
+
+import { createServer as createViteServer } from 'vite';
 
 import { handleRequest } from '../worker/index.ts';
 
 const PORT = Number(process.argv[2]) || 8765;
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon',
-};
-
-/** 把 URL 路径映射到磁盘文件 */
-function resolveFile(pathname) {
-  // 入口在仓库根；/web/* 与 /shared/* 都是根下的真实目录
-  const rel = pathname === '/' || pathname === '' ? 'index.html' : pathname.slice(1);
-  const full = normalize(join(ROOT, rel));
-  // 防目录穿越
-  if (!full.startsWith(ROOT)) return null;
-  return full;
-}
 
 /** 把 Node 的请求转成 Web Request，交给 Worker */
 async function handleApi(req, res) {
@@ -53,31 +34,34 @@ async function handleApi(req, res) {
   res.end(Buffer.from(await response.arrayBuffer()));
 }
 
-const server = createServer(async (req, res) => {
-  try {
-    if (req.url.startsWith('/api/')) return await handleApi(req, res);
+// Vite 的中间件模式：由它负责编译 TSX、处理模块解析与 HMR
+const vite = await createViteServer({
+  root: ROOT,
+  server: { middlewareMode: true },
+  appType: 'spa',
+});
 
-    const pathname = decodeURIComponent(new URL(req.url, `http://localhost`).pathname);
-    const file = resolveFile(pathname);
-    if (!file) {
-      res.writeHead(403).end('Forbidden');
-      return;
-    }
-    const s = await stat(file).catch(() => null);
-    if (!s || !s.isFile()) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('404 Not Found');
-      return;
-    }
-    const buf = await readFile(file);
-    res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream' });
-    res.end(buf);
-  } catch (e) {
-    res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' }).end(`500 ${e}`);
+const server = createServer((req, res) => {
+  if (req.url.startsWith('/api/')) {
+    handleApi(req, res).catch((e) => {
+      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' }).end(`500 ${e}`);
+    });
+    return;
   }
+  vite.middlewares(req, res, () => {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('404 Not Found');
+  });
 });
 
 server.listen(PORT, () => {
   console.log(`rail-transfer 开发服务器： http://localhost:${PORT}`);
-  console.log(`  静态：web/ 与 shared/（零构建）`);
-  console.log(`  接口：/api/* → worker/index.ts（进程内调用）`);
+  console.log(`  前端：Vite 中间件（TSX 编译 + HMR）`);
+  console.log(`  接口：/api/* → worker/index.ts（进程内调用，无需 wrangler）`);
 });
+
+// Ctrl-C 时关掉 Vite，避免 HMR 文件监听残留
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    vite.close().finally(() => process.exit(0));
+  });
+}
